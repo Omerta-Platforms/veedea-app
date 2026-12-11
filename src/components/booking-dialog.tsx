@@ -10,6 +10,7 @@ import { submitLocationEnquiry } from '@/lib/enquiries.functions';
 import { startCheckout } from '@/lib/checkout.functions';
 
 const NOT_LISTED = '__not_listed__';
+const VIP_GOLD = '#c9a24b';
 
 type PopupCallbacks = { onSuccess?: (tx: unknown) => void; onCancel?: () => void; onError?: (err: { message?: string }) => void };
 declare global { interface Window { PaystackPop?: new () => { resumeTransaction: (accessCode: string, callbacks?: PopupCallbacks) => void } } }
@@ -57,7 +58,8 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
   const [state, setState] = useState('');
   const [city, setCity] = useState('');
   const [screeningId, setScreeningId] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(1);          // Regular tickets
+  const [vipQuantity, setVipQuantity] = useState(0);
   const [paying, setPaying] = useState<'idle' | 'starting' | 'popup'>('idle');
   const [payError, setPayError] = useState('');
   const [hold, setHold] = useState<Hold | null>(null);
@@ -87,7 +89,7 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
 
   const close = () => {
     onClose();
-    setTimeout(() => { setFilm(null); setState(''); setCity(''); setScreeningId(''); setQuantity(1); setScreenings(null); setLoadError(''); setHold(null); setPayError(''); setPaying('idle'); setCustomer({ name: '', email: '', phone: '', consent: false }); }, 250);
+    setTimeout(() => { setFilm(null); setState(''); setCity(''); setScreeningId(''); setQuantity(1); setVipQuantity(0); setScreenings(null); setLoadError(''); setHold(null); setPayError(''); setPaying('idle'); setCustomer({ name: '', email: '', phone: '', consent: false }); }, 250);
   };
 
   const byState = useMemo(() => {
@@ -99,10 +101,14 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
   const inCity = useMemo(() => (byState.get(state) ?? []).filter((s) => s.city === city), [byState, state, city]);
   const selected = inCity.find((s) => s.id === screeningId) ?? null;
   const showEnquiry = Boolean(state) && (cities.length === 0 || city === NOT_LISTED);
-  const maxTickets = selected ? Math.max(1, Math.min(8, selected.available)) : 8;
-  const safeQuantity = Math.min(quantity, maxTickets);
-  const subtotalKobo = selected ? selected.priceNgn * 100 * safeQuantity : 0;
-  const feeKobo = selected ? customerFeeKobo(subtotalKobo) : 0;
+  const vipPrice = selected?.vipPriceNgn ?? null;
+  // Up to 8 tickets per order, Regular and VIP together, and never more than are left of either.
+  const regularCount = selected ? Math.min(vipPrice === null ? Math.max(1, quantity) : quantity, selected.available, 8) : 0;
+  const vipCount = selected && vipPrice !== null ? Math.min(vipQuantity, selected.vipAvailable, 8 - regularCount) : 0;
+  const ticketCount = regularCount + vipCount;
+  const subtotalNgn = selected ? selected.priceNgn * regularCount + (vipPrice ?? 0) * vipCount : 0;
+  const subtotalKobo = subtotalNgn * 100;
+  const feeKobo = ticketCount > 0 ? customerFeeKobo(subtotalKobo) : 0;
 
   async function openPopup(h: Hold) {
     setPaying('starting'); setPayError('');
@@ -123,14 +129,14 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
 
   async function pay(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || ticketCount < 1) return;
     if (hold && new Date(hold.expiresAt).getTime() > Date.now()) return void openPopup(hold); // resume the same reservation
     if (hold) setHold(null); // the hold lapsed: reserve again below
     const f = new FormData(event.currentTarget);
     setPaying('starting'); setPayError(''); setHold(null);
     try {
       const r = await startCheckout({ data: {
-        screeningId: selected.id, quantity: safeQuantity, name: String(f.get('name') ?? ''), email: String(f.get('email') ?? ''),
+        screeningId: selected.id, quantity: regularCount, vipQuantity: vipCount, name: String(f.get('name') ?? ''), email: String(f.get('email') ?? ''),
         phone: String(f.get('phone') ?? ''), marketingConsent: f.get('consent') === 'on', website: String(f.get('website') ?? ''),
       } });
       const h = { reference: r.reference, accessCode: r.accessCode, token: r.token, expiresAt: r.expiresAt };
@@ -204,8 +210,8 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
                 {!showEnquiry && inCity.length > 0 && (
                   <fieldset className="grid gap-2" aria-label="Available screenings">
                     {inCity.map((s) => (
-                      <button type="button" key={s.id} aria-pressed={s.id === screeningId} disabled={s.available < 1}
-                        onClick={() => { setScreeningId(s.id); setQuantity(1); setHold(null); setPayError(''); }}
+                      <button type="button" key={s.id} aria-pressed={s.id === screeningId} disabled={s.available + (s.vipPriceNgn === null ? 0 : s.vipAvailable) < 1}
+                        onClick={() => { setScreeningId(s.id); setQuantity(s.available > 0 ? 1 : 0); setVipQuantity(s.available > 0 ? 0 : 1); setHold(null); setPayError(''); }}
                         className={`text-left border p-3 text-sm transition-colors ${s.id === screeningId ? 'border-primary bg-muted' : 'border-border hover:bg-muted'} disabled:opacity-50`}>
                         <span className="flex justify-between gap-3"><strong>{s.venueName}</strong><strong>{money(s.priceNgn)}</strong></span>
                         <span className="block text-xs text-muted-foreground mt-1">{s.address}</span>
@@ -213,6 +219,11 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
                           <span>{formatScreeningDate(s.date)} · {formatTime(s.time)}</span>
                           <span className={s.available <= 10 ? 'text-primary' : 'text-muted-foreground'}>{s.available < 1 ? 'Sold out' : `${s.available} left`}</span>
                         </span>
+                        {s.vipPriceNgn !== null && (
+                          <span className="flex justify-between text-xs mt-2" style={{ color: VIP_GOLD }}>
+                            <strong>VIP {money(s.vipPriceNgn)}</strong><span>{s.vipAvailable < 1 ? 'VIP sold out' : `${s.vipAvailable} VIP left`}</span>
+                          </span>
+                        )}
                       </button>
                     ))}
                   </fieldset>
@@ -220,14 +231,36 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
 
                 {selected && !showEnquiry && (
                   <>
-                    <div className="field">
-                      <label htmlFor="bk-qty">Tickets</label>
-                      <select id="bk-qty" value={safeQuantity} onChange={(e) => { setQuantity(Number(e.target.value)); setHold(null); }}>
-                        {Array.from({ length: maxTickets }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? 'ticket' : 'tickets'}</option>)}
-                      </select>
-                    </div>
-                    <p className="booking-note">{safeQuantity} × {money(selected.priceNgn)} = {money(selected.priceNgn * safeQuantity)} · Payment processing fee {moneyKobo(feeKobo)}</p>
-                    <div className="ticket-total"><span>Total · {safeQuantity} {safeQuantity === 1 ? 'ticket' : 'tickets'}</span><strong>{moneyKobo(subtotalKobo + feeKobo)}</strong></div>
+                    {vipPrice === null ? (
+                      <div className="field">
+                        <label htmlFor="bk-qty">Tickets</label>
+                        <CountSelect id="bk-qty" value={regularCount} min={1} max={Math.max(1, Math.min(8, selected.available))} onChange={(n) => { setQuantity(n); setHold(null); }} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="field-grid">
+                          <div className="field">
+                            <label htmlFor="bk-qty">Regular · {money(selected.priceNgn)}</label>
+                            <CountSelect id="bk-qty" value={regularCount} min={0} max={Math.min(8 - vipCount, selected.available)} onChange={(n) => { setQuantity(n); setHold(null); }} />
+                          </div>
+                          <div className="field">
+                            <label htmlFor="bk-vip" style={{ color: VIP_GOLD }}>VIP · {money(vipPrice)}</label>
+                            <CountSelect id="bk-vip" value={vipCount} min={0} max={Math.min(8 - regularCount, selected.vipAvailable)} onChange={(n) => { setVipQuantity(n); setHold(null); }} />
+                          </div>
+                        </div>
+                        {selected.vipPerks.length > 0 && (
+                          <div className="border p-3 text-xs" style={{ borderColor: VIP_GOLD }}>
+                            <strong style={{ color: VIP_GOLD }}>VIP perks</strong>
+                            <ul className="mt-1 list-disc pl-4 text-muted-foreground">{selected.vipPerks.map((p) => <li key={p}>{p}</li>)}</ul>
+                          </div>
+                        )}
+                        <p className="booking-note">Up to 8 tickets per order, Regular and VIP together.</p>
+                      </>
+                    )}
+                    <p className="booking-note">
+                      {[regularCount > 0 && `${regularCount} × ${money(selected.priceNgn)}${vipPrice === null ? '' : ' Regular'}`, vipCount > 0 && `${vipCount} × ${money(vipPrice ?? 0)} VIP`].filter(Boolean).join(' + ') || 'No tickets chosen'} = {money(subtotalNgn)} · Payment processing fee {moneyKobo(feeKobo)}
+                    </p>
+                    <div className="ticket-total"><span>Total · {ticketCount} {ticketCount === 1 ? 'ticket' : 'tickets'}</span><strong>{moneyKobo(subtotalKobo + feeKobo)}</strong></div>
                     <form className="booking-form" onSubmit={pay}>
                       <div className="field-grid">
                         <div className="field"><label htmlFor="bk-name">Full name</label><input id="bk-name" name="name" value={customer.name} onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))} minLength={2} maxLength={120} autoComplete="name" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
@@ -238,7 +271,7 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
                       <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" name="consent" className="mt-0.5" checked={customer.consent} onChange={(e) => setCustomer((c) => ({ ...c, consent: e.target.checked }))} />Send me news about Veedea screenings. (Optional)</label>
                       {payError && <p role="alert" className="form-error">{payError}</p>}
                       {hold && paying === 'idle' && !payError && <p className="booking-note">Payment not completed. Your tickets are held for a few minutes: press the button to continue.</p>}
-                      <Button variant="cinema" type="submit" disabled={paying !== 'idle'} className="h-11">
+                      <Button variant="cinema" type="submit" disabled={paying !== 'idle' || ticketCount < 1} className="h-11">
                         {paying === 'idle' ? <Ticket /> : <LoaderCircle className="animate-spin" />}
                         {paying === 'starting' ? 'Opening secure payment…' : paying === 'popup' ? 'Waiting for payment…' : hold ? `Resume payment · ${moneyKobo(subtotalKobo + feeKobo)}` : `Pay ${moneyKobo(subtotalKobo + feeKobo)}`}
                       </Button>
@@ -252,6 +285,14 @@ function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean;
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CountSelect({ id, value, min, max, onChange }: { id: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {Array.from({ length: Math.max(0, max) - min + 1 }, (_, i) => i + min).map((n) => <option key={n} value={n}>{n} {n === 1 ? 'ticket' : 'tickets'}</option>)}
+    </select>
   );
 }
 

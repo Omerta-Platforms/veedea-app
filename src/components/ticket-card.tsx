@@ -12,6 +12,8 @@ export interface TicketView {
   code: string;
   shortRef: string;
   status: string;
+  tier?: string;          // 'vip' or 'regular'
+  perks?: string | null;  // VIP perks, one per line
   design: { theme: string; headline: string; venue_note: string; admission_rules: string };
 }
 
@@ -19,6 +21,11 @@ export const THEMES: Record<string, { accent: string; bg: string; text: string }
   'veedea-red': { accent: '#e1001e', bg: '#0b0b0b', text: '#f5f5f5' },
   'obsidian-gold': { accent: '#c9a24b', bg: '#0b0b0b', text: '#f5f1e6' },
 };
+
+/** VIP tickets are always gold, whatever theme Regular tickets use. */
+export const VIP_THEME = { accent: '#d9ad4e', bg: '#17120a', text: '#fbf3df' };
+export const ticketTheme = (t: Pick<TicketView, 'tier' | 'design'>) => (t.tier === 'vip' ? VIP_THEME : THEMES[t.design.theme] ?? THEMES['veedea-red']!);
+export const perkList = (t: Pick<TicketView, 'tier' | 'perks'>) => (t.tier === 'vip' ? (t.perks ?? '').split('\n').map((p) => p.trim()).filter(Boolean) : []);
 
 export function useQr(code: string, width = 280) {
   const [url, setUrl] = useState('');
@@ -30,14 +37,19 @@ export function useQr(code: string, width = 280) {
 export function TicketCard({ t }: { t: TicketView }) {
   const logo = useSiteImage('brand_logo');
   const qr = useQr(t.code);
-  const theme = THEMES[t.design.theme] ?? THEMES['veedea-red']!;
+  const theme = ticketTheme(t);
+  const vip = t.tier === 'vip';
+  const perks = perkList(t);
   const inactive = t.status !== 'valid';
   return (
-    <article className="ticket-sheet grid w-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]" aria-label={`Ticket ${t.seat} of ${t.of} for ${t.film.title}`}
+    <article className="ticket-sheet grid w-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]" aria-label={`${vip ? 'VIP ticket' : 'Ticket'} ${t.seat} of ${t.of} for ${t.film.title}`}
       style={{ background: theme.bg, color: theme.text, border: `1px solid ${theme.accent}`, borderTop: `4px solid ${theme.accent}`, maxWidth: 820, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
       <div style={{ padding: 20, display: 'grid', gap: 12, minWidth: 0 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <img src={logo.url} alt="Veedea" width={110} height={26} style={{ height: 26, width: 'auto' }} />
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img src={logo.url} alt="Veedea" width={110} height={26} style={{ height: 26, width: 'auto' }} />
+            {vip && <strong style={{ background: theme.accent, color: theme.bg, fontSize: 18, letterSpacing: 3, padding: '3px 10px' }}>VIP</strong>}
+          </span>
           <span style={{ fontSize: 11, letterSpacing: 2, color: theme.accent }}>{t.design.headline.toUpperCase()}</span>
         </div>
         <div style={{ display: 'flex', gap: 16 }}>
@@ -54,6 +66,7 @@ export function TicketCard({ t }: { t: TicketView }) {
           <span><span style={{ opacity: 0.6 }}>Ticket </span>{t.seat} of {t.of}</span>
           <span><span style={{ opacity: 0.6 }}>Ref </span><strong>{t.shortRef}</strong></span>
         </div>
+        {perks.length > 0 && <p style={{ margin: 0, fontSize: 13 }}><strong style={{ color: theme.accent }}>VIP perks </strong>{perks.join(' · ')}</p>}
         {(t.design.venue_note || t.design.admission_rules) && <p style={{ margin: 0, fontSize: 11, opacity: 0.65 }}>{[t.design.venue_note, t.design.admission_rules].filter(Boolean).join(' ')}</p>}
       </div>
       {/* Under the details on phones, beside them on wider screens and in print. */}
