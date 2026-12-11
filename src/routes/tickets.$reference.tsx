@@ -53,6 +53,7 @@ function TicketsPage() {
   const views: TicketView[] = bundle ? bundle.tickets.map((tk) => ({
     film: bundle.film, screening: bundle.screening, holder: bundle.order.customer_name, seat: tk.seat_number, of: bundle.tickets.length,
     code: tk.code, shortRef: tk.short_ref, status: tk.status, design: bundle.design,
+    tier: tk.tier, perks: bundle.screening.vip_perks,
   })) : [];
 
   async function download() {
@@ -83,7 +84,7 @@ function TicketsPage() {
           <>
             {status === 'paid' && (
               <div className="booking-success no-print"><CheckCircle2 size={44} /><h3>Payment confirmed. Enjoy the film!</h3>
-                <p>{bundle.order.quantity} {bundle.order.quantity === 1 ? 'ticket' : 'tickets'} for {bundle.film.title} · {moneyKobo(bundle.order.total_kobo)} paid. Each ticket has its own QR code; show it at the entrance.</p></div>
+                <p>{bundle.order.quantity} {bundle.order.quantity === 1 ? 'ticket' : 'tickets'}{bundle.order.vip_quantity > 0 ? ` (${bundle.order.vip_quantity} VIP)` : ''} for {bundle.film.title} · {moneyKobo(bundle.order.total_kobo)} paid. Each ticket has its own QR code; show it at the entrance.</p></div>
             )}
             {status === 'refund_required' && (
               <div className="booking-success"><TriangleAlert size={44} /><h3>Your payment arrived after the seats were released.</h3><p>The screening sold out before your payment was confirmed, so no tickets were issued. Your payment will be refunded; contact us with order {bundle.order.reference} if you need help.</p></div>

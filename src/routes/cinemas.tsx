@@ -53,7 +53,7 @@ function Cinemas() {
                       const film = filmById.get(s.filmId);
                       return film ? (
                         <Link key={s.id} to="/films/$slug" params={{ slug: film.slug }} className="text-link text-sm">
-                          {film.title} · {formatScreeningDate(s.date)} · {formatTime(s.time)} · {money(s.priceNgn)}
+                          {film.title} · {formatScreeningDate(s.date)} · {formatTime(s.time)} · {money(s.priceNgn)}{s.vipPriceNgn !== null && ` · VIP ${money(s.vipPriceNgn)}`}
                         </Link>
                       ) : null;
                     })}

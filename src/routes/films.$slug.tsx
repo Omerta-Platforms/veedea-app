@@ -84,7 +84,8 @@ function FilmDetail() {
                   <p>{s.address}</p>
                   <p>{formatScreeningDate(s.date)} · {formatTime(s.time)}</p>
                   <p><strong>{money(s.priceNgn)}</strong> · {s.available < 1 ? 'Sold out' : `${s.available} tickets left`}</p>
-                  <Button variant="cinemaOutline" disabled={s.available < 1} onClick={() => openBooking(film)}><Ticket /> Book this screening</Button>
+                  {s.vipPriceNgn !== null && <p style={{ color: '#c9a24b' }}><strong>VIP {money(s.vipPriceNgn)}</strong> · {s.vipAvailable < 1 ? 'Sold out' : `${s.vipAvailable} left`}</p>}
+                  <Button variant="cinemaOutline" disabled={s.available + (s.vipPriceNgn === null ? 0 : s.vipAvailable) < 1} onClick={() => openBooking(film)}><Ticket /> Book this screening</Button>
                 </article>
               ))}
             </div>
