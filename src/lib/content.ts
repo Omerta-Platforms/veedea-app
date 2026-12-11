@@ -109,7 +109,10 @@ export interface Screening {
   startsAt: string;
   priceNgn: number;   // price a customer pays per ticket right now (promo applied while valid)
   regularPriceNgn: number;
-  available: number;
+  available: number;           // Regular seats left
+  vipPriceNgn: number | null;  // null when this screening has no VIP
+  vipAvailable: number;
+  vipPerks: string[];
 }
 
 export function effectivePriceNgn(row: { ticket_price_ngn: number; promo_price_ngn: number | null; promo_ends_at: string | null }, now = Date.now()): number {
@@ -126,10 +129,13 @@ export function mapScreening(r: Row, now = Date.now()): Screening {
     date: str(r.screening_date), time: str(r.screening_time).slice(0, 5), startsAt: str(r.starts_at),
     priceNgn: effectivePriceNgn(price, now), regularPriceNgn: Number(r.ticket_price_ngn),
     available: Math.max(0, Number(r.capacity) - Number(r.sold_count) - Number(r.reserved_count)),
+    vipPriceNgn: Number(r.vip_capacity) > 0 && r.vip_price_ngn ? Number(r.vip_price_ngn) : null,
+    vipAvailable: Math.max(0, Number(r.vip_capacity ?? 0) - Number(r.vip_sold_count ?? 0) - Number(r.vip_reserved_count ?? 0)),
+    vipPerks: str(r.vip_perks).split('\n').map((p) => p.trim()).filter(Boolean),
   };
 }
 
-const SCREENING_COLUMNS = 'id,film_id,screening_type,cinema_id,event_id,venue_name,address,city,state,screening_date,screening_time,starts_at,ticket_price_ngn,promo_price_ngn,promo_ends_at,capacity,sold_count,reserved_count';
+const SCREENING_COLUMNS = 'id,film_id,screening_type,cinema_id,event_id,venue_name,address,city,state,screening_date,screening_time,starts_at,ticket_price_ngn,promo_price_ngn,promo_ends_at,capacity,sold_count,reserved_count,vip_price_ngn,vip_capacity,vip_sold_count,vip_reserved_count,vip_perks';
 
 export async function fetchScreenings(filmId?: string): Promise<Screening[]> {
   let q = supabase.from('screenings').select(SCREENING_COLUMNS).eq('status', 'published').gt('starts_at', new Date().toISOString()).order('starts_at');

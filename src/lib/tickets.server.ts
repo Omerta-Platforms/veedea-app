@@ -26,10 +26,10 @@ export const ticketLink = (reference: string, email: string, origin?: string) =>
   `${appUrl(origin)}/tickets/${encodeURIComponent(reference)}?s=${signOrderLink(reference, email)}`;
 
 export interface TicketBundle {
-  order: { id: string; reference: string; status: string; quantity: number; customer_name: string; customer_email: string; subtotal_kobo: number; fee_kobo: number; total_kobo: number; paid_at: string | null; expires_at: string };
-  screening: { id: string; venue_name: string; address: string; city: string; state: string; starts_at: string; screening_date: string; screening_time: string; status: string };
+  order: { id: string; reference: string; status: string; quantity: number; vip_quantity: number; customer_name: string; customer_email: string; subtotal_kobo: number; fee_kobo: number; total_kobo: number; paid_at: string | null; expires_at: string };
+  screening: { id: string; venue_name: string; address: string; city: string; state: string; starts_at: string; screening_date: string; screening_time: string; status: string; vip_perks: string | null };
   film: { id: string; title: string; slug: string; poster_url: string | null; age_rating: string };
-  tickets: { id: string; seat_number: number; code: string; short_ref: string; status: string; used_at: string | null }[];
+  tickets: { id: string; seat_number: number; code: string; short_ref: string; tier: string; status: string; used_at: string | null }[];
   design: { theme: string; headline: string; venue_note: string; admission_rules: string };
 }
 

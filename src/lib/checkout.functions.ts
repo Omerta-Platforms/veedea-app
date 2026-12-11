@@ -6,16 +6,19 @@ const access = z.object({ reference: z.string().trim().min(6).max(60), token: z.
 
 export const startCheckoutSchema = z.object({
   screeningId: z.string().uuid(),
-  quantity: z.number().int().min(1, 'Choose at least one ticket.').max(8, 'You can buy up to 8 tickets at a time.'),
+  quantity: z.number().int().min(0).max(8, 'You can buy up to 8 tickets at a time.'),   // Regular
+  vipQuantity: z.number().int().min(0).max(8, 'You can buy up to 8 tickets at a time.').default(0),
   name: z.string().trim().min(2, 'Enter your full name.').max(120),
   email: z.string().trim().email('Enter a valid email address.').max(254),
   phone,
   marketingConsent: z.boolean(),
   website: z.string().max(0).optional(),
-});
+})
+  .refine((d) => d.quantity + d.vipQuantity >= 1, { message: 'Choose at least one ticket.' })
+  .refine((d) => d.quantity + d.vipQuantity <= 8, { message: 'You can buy up to 8 tickets at a time.' });
 
 // Messages the database raises on purpose; anything else is replaced with a generic message.
-const SAFE_RESERVE_ERRORS = ['Not enough tickets left for this screening.', 'This screening is no longer on sale.', 'This screening is not available.', 'This screening could not be found.', 'Choose between 1 and 8 tickets.'];
+const SAFE_RESERVE_ERRORS = ['Not enough tickets left for this screening.', 'This screening is no longer on sale.', 'This screening is not available.', 'This screening could not be found.', 'Choose between 1 and 8 tickets.', 'Not enough VIP tickets left for this screening.', 'VIP tickets are not available for this screening.'];
 
 /** Reserves the seats, then creates the Paystack transaction. Price and fee are calculated in the database. */
 export const startCheckout = createServerFn({ method: 'POST' })
@@ -33,7 +36,7 @@ export const startCheckout = createServerFn({ method: 'POST' })
     const token = newAccessToken();
     const { data: rows, error } = await supabaseAdmin.rpc('reserve_tickets', {
       p_screening_id: data.screeningId, p_quantity: data.quantity, p_name: data.name, p_email: data.email, p_phone: data.phone,
-      p_user_id: null, p_token_hash: hashToken(token), p_marketing: data.marketingConsent, p_hold_minutes: 15,
+      p_user_id: null, p_token_hash: hashToken(token), p_marketing: data.marketingConsent, p_hold_minutes: 15, p_vip_quantity: data.vipQuantity,
     });
     if (error) {
       console.error('reserve_tickets failed', error.message);
@@ -47,7 +50,7 @@ export const startCheckout = createServerFn({ method: 'POST' })
       const tx = await initializeTransaction({
         email: data.email, amountKobo: Number(order.total_kobo), reference: order.reference,
         callbackUrl: `${appUrl(origin)}/tickets/${order.reference}?t=${token}`,
-        metadata: { screening_id: data.screeningId, quantity: data.quantity },
+        metadata: { screening_id: data.screeningId, quantity: data.quantity + data.vipQuantity, vip_quantity: data.vipQuantity },
       });
       await supabaseAdmin.from('ticket_orders').update({ paystack_access_code: tx.access_code }).eq('reference', order.reference);
       return { reference: order.reference, accessCode: tx.access_code, token, totalKobo: Number(order.total_kobo), expiresAt: order.expires_at };

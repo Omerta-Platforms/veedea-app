@@ -31,9 +31,10 @@ async function ticketEmail(b: TicketBundle) {
       <table width="100%" role="presentation"><tr>
         <td width="150"><img src="cid:ticket-${i + 1}" width="140" height="140" alt="QR code for ticket ${esc(t.short_ref)}" style="background:#fff;padding:6px;display:block"></td>
         <td style="padding-left:16px;color:#f5f5f5;font:14px/1.6 Arial,sans-serif">
-          <strong style="font-size:16px">Ticket ${t.seat_number} of ${b.tickets.length}</strong><br>
+          <strong style="font-size:16px">Ticket ${t.seat_number} of ${b.tickets.length}</strong>${t.tier === 'vip' ? ' <strong style="background:#d9ad4e;color:#17120a;padding:2px 8px;letter-spacing:2px">VIP</strong>' : ''}<br>
           Reference <strong>${esc(t.short_ref)}</strong><br>${esc(b.order.customer_name)}</td>
       </tr></table></td></tr>`).join('');
+  const perks = b.order.vip_quantity > 0 ? (b.screening.vip_perks ?? '').split('\n').map((p) => p.trim()).filter(Boolean) : [];
   const html = `<!doctype html><html><body style="margin:0;background:#050505"><table width="100%" role="presentation" style="background:#050505"><tr><td align="center" style="padding:24px 12px">
     <table width="560" role="presentation" style="max-width:560px;background:#111;border:1px solid #2a2a2a">
       <tr><td style="padding:24px;border-bottom:3px solid #e1001e;color:#fff;font:bold 22px Arial,sans-serif;letter-spacing:2px">VEEDEA</td></tr>
@@ -42,11 +43,12 @@ async function ticketEmail(b: TicketBundle) {
         <p style="margin:0 0 16px;color:#bbb">Thank you, ${esc(b.order.customer_name)}. Show each QR code at the entrance. One ticket admits one person.</p>
         <p style="margin:0"><strong style="font-size:18px">${esc(b.film.title)}</strong><br>${esc(b.screening.venue_name)}<br>${esc(b.screening.address)}, ${esc(b.screening.city)}<br>${esc(when(b))}</p>
         <p style="margin:16px 0;color:#bbb">Order ${esc(b.order.reference)} · ${b.order.quantity} ${b.order.quantity === 1 ? 'ticket' : 'tickets'} · ${moneyKobo(b.order.total_kobo)} paid</p>
+        ${perks.length ? `<p style="margin:0 0 16px;padding:12px;border:1px solid #d9ad4e;color:#f5f5f5"><strong style="color:#d9ad4e">VIP perks</strong><br>${perks.map(esc).join('<br>')}</p>` : ''}
         <table width="100%" role="presentation">${rows}</table>
         <p style="margin:24px 0"><a href="${link}" style="background:#e1001e;color:#fff;text-decoration:none;padding:14px 22px;font:bold 14px Arial,sans-serif;display:inline-block">View, download or print your tickets</a></p>
         <p style="color:#888;font-size:12px">Keep this e-mail: the link above is your secure way back to your tickets.</p>
       </td></tr></table></td></tr></table></body></html>`;
-  const text = `Your Veedea tickets are confirmed.\n\n${b.film.title}\n${b.screening.venue_name}, ${b.screening.address}, ${b.screening.city}\n${when(b)}\n\nTickets: ${b.tickets.map((t) => t.short_ref).join(', ')}\nView and download: ${link}\n`;
+  const text = `Your Veedea tickets are confirmed.\n\n${b.film.title}\n${b.screening.venue_name}, ${b.screening.address}, ${b.screening.city}\n${when(b)}\n\nTickets: ${b.tickets.map((t) => t.short_ref + (t.tier === 'vip' ? ' (VIP)' : '')).join(', ')}\n${perks.length ? `VIP perks: ${perks.join(', ')}\n` : ''}View and download: ${link}\n`;
   return { html, text, attachments };
 }
 
