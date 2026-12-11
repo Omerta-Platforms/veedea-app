@@ -434,6 +434,77 @@ await test('only the owner edits role permissions; owner rights are fixed', asyn
   assert.ok((await as(U.owner, c => c.query('select * from public.staff_list()'))).rowCount >= 7);
 });
 
+console.log('\nVIP tickets');
+const vipScreening = async (reg = 5, vip = 3, perks = 'Front lounge\nFree drink') => {
+  const s = await newScreening(reg);
+  await sql("update public.screenings set vip_capacity=$2, vip_price_ngn=15000, vip_perks=$3 where id=$1", [s.id, vip, perks]);
+  return s;
+};
+const reserveVip = async (sid, regular, vip) => (await sql(
+  "select * from public.reserve_tickets($1,$2,'A B','a@b.co','08030000000',null,$3,false,15,$4)", [sid, regular, 'v' + Math.random(), vip])).rows[0];
+const counts = async (sid) => (await sql("select reserved_count r, sold_count s, vip_reserved_count vr, vip_sold_count vs from public.screenings where id=$1", [sid])).rows[0];
+
+await test('mixed order: price from the database, both pools held, tickets carry their tier', async () => {
+  const s = await vipScreening();
+  const o = await reserveVip(s.id, 2, 1);
+  assert.equal(Number(o.subtotal_kobo), 2 * 750000 + 1500000);
+  assert.equal(Number(o.total_kobo), Number(o.subtotal_kobo) + Number(o.fee_kobo));
+  assert.deepEqual(await counts(s.id), { r: 2, s: 0, vr: 1, vs: 0 });
+  assert.equal((await payOrder(o.reference, Number(o.total_kobo))).state, 'paid');
+  assert.deepEqual(await counts(s.id), { r: 0, s: 2, vr: 0, vs: 1 });
+  const t = (await sql("select tier from public.tickets where order_id=$1 order by seat_number", [o.order_id])).rows.map((x) => x.tier);
+  assert.deepEqual(t, ['vip', 'regular', 'regular']);
+  const b = (await sql('select public.order_bundle($1) b', [o.order_id])).rows[0].b;
+  assert.equal(b.order.vip_quantity, 1); assert.equal(b.screening.vip_perks, 'Front lounge\nFree drink'); assert.equal(b.tickets[0].tier, 'vip');
+});
+await test('VIP and Regular sell out separately; VIP refused where not offered; 8 per order in total', async () => {
+  const s = await vipScreening(5, 2);
+  await reserveVip(s.id, 0, 2);
+  await rejects(reserveVip(s.id, 0, 1), /Not enough VIP tickets/);
+  await reserveVip(s.id, 5, 0);
+  await rejects(reserveVip(s.id, 1, 0), /Not enough tickets/);
+  const plain = await newScreening(5);
+  await rejects(reserveVip(plain.id, 0, 1), /not available/);
+  const big = await vipScreening(20, 20);
+  await rejects(reserveVip(big.id, 5, 4), /between 1 and 8/);
+  await rejects(reserveVip(big.id, 0, 0), /between 1 and 8/);
+  await rejects(reserveVip(big.id, -1, 3), /between 1 and 8/);
+});
+await test('cancel, expiry and refund give each seat back to its own pool', async () => {
+  const s = await vipScreening();
+  const a = await reserveVip(s.id, 1, 2);
+  await sql('select public.cancel_pending_order($1)', [a.reference]);
+  assert.deepEqual(await counts(s.id), { r: 0, s: 0, vr: 0, vs: 0 });
+  const b = await reserveVip(s.id, 2, 1);
+  await sql("update public.ticket_reservations set expires_at = now() - interval '1 minute' where order_id=$1", [b.order_id]);
+  await sql('select public.release_expired_reservations($1)', [s.id]);
+  assert.deepEqual(await counts(s.id), { r: 0, s: 0, vr: 0, vs: 0 });
+  const c = await reserveVip(s.id, 1, 1);
+  await payOrder(c.reference, Number(c.total_kobo));
+  await as(U.ticket, (db) => db.query('select public.refund_order($1)', [c.order_id]), { commit: true });
+  assert.deepEqual(await counts(s.id), { r: 0, s: 0, vr: 0, vs: 0 });
+});
+await test('late payment is flagged for refund when the VIP seats have gone', async () => {
+  const s = await vipScreening(5, 1);
+  const a = await reserveVip(s.id, 1, 1);
+  await sql('select public.cancel_pending_order($1)', [a.reference]);
+  await reserveVip(s.id, 0, 1);
+  assert.equal((await payOrder(a.reference, Number(a.total_kobo))).state, 'refund_required');
+  assert.deepEqual(await counts(s.id), { r: 0, s: 0, vr: 1, vs: 0 });
+});
+await test('scanner reports the tier; staff cannot hand-edit VIP counts; VIP rules enforced', async () => {
+  const s = await vipScreening();
+  const o = await reserveVip(s.id, 0, 1);
+  await payOrder(o.reference, Number(o.total_kobo));
+  const code = (await sql('select code from public.tickets where order_id=$1', [o.order_id])).rows[0].code;
+  const v = await as(U.owner, async (db) => (await db.query('select public.validate_ticket($1) v', [code])).rows[0].v);
+  assert.equal(v.ticket.tier, 'vip');
+  await rejects(as(U.cinema, (db) => db.query('update public.screenings set vip_sold_count=0 where id=$1', [s.id])), /managed by the booking system/);
+  assert.equal((await as(U.cinema, (db) => db.query('update public.screenings set vip_capacity=10 where id=$1', [s.id]))).rowCount, 1);
+  await rejects(sql('update public.screenings set vip_capacity=0 where id=$1', [s.id]), /screenings_vip_inventory/);
+  await rejects(sql('update public.screenings set vip_price_ngn=null where id=$1', [s.id]), /screenings_vip_priced/);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) console.log('Failed:', failures.join(' | '));
 await pool.end();
