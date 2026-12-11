@@ -1,0 +1,6 @@
+import { useState } from 'react';
+import { ArrowUpRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog,DialogContent,DialogTitle,DialogDescription } from '@/components/ui/dialog';
+import type { Article } from '@/lib/content';
+export function JournalCards({articles}:{articles:Article[]}){const [article,setArticle]=useState<Article|null>(null);return <><div className="editorial-grid">{articles.map(a=><article key={a.id} className="editorial-card"><div className="editorial-image">{a.image&&<img src={a.image} alt={a.alt||a.title} loading="lazy" width={1200} height={800}/>}</div><div className="eyebrow">{a.category}</div><h3>{a.title}</h3><p>{a.description}</p><Button variant="ghost" className="text-link p-0 h-auto" onClick={()=>setArticle(a)}>Read the story <ArrowUpRight size={13}/></Button></article>)}</div><Dialog open={Boolean(article)} onOpenChange={v=>{if(!v)setArticle(null)}}><DialogContent className="booking-dialog article-dialog"><DialogTitle>{article?.title}</DialogTitle><DialogDescription>{article?.category}</DialogDescription>{article&&<>{article.image&&<img src={article.image} alt={article.alt||article.title}/>}<p style={{whiteSpace:'pre-line'}}>{article.body}</p></>}</DialogContent></Dialog></>}

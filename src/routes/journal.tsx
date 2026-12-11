@@ -1,0 +1,6 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { PageShell } from '@/components/site';
+import { JournalCards } from '@/components/journal-cards';
+import { fetchArticles } from '@/lib/content';
+export const Route=createFileRoute('/journal')({head:()=>({meta:[{title:'The Journal — Inside Veedea'},{name:'description',content:'Go behind the screen with Veedea. Explore the craft of filmmaking, the cinema experience, and a new generation of African stories.'},{property:'og:title',content:'The Journal — Inside Veedea'},{property:'og:description',content:'The stories behind the stories. Explore Veedea’s film journal.'},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary_large_image'}]}),loader:()=>fetchArticles().catch((e)=>{console.error(e);return []}),component:Journal});
+function Journal(){const articles=Route.useLoaderData();return <PageShell active="The Journal"><div className="page-heading"><div className="eyebrow red">INSIDE THE WORLD OF VEEDEA</div><h1>Beyond the screen.</h1><p>A closer look at the people, ideas, and moments that make cinema extraordinary.</p></div><section className="section">{articles.length?<JournalCards articles={articles}/>:<p className="empty-results">New stories are coming soon.</p>}</section></PageShell>}

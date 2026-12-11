@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/api/public/process-notifications", "schedule": "0 6 * * *" }]
+}
