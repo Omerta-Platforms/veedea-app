@@ -38,17 +38,18 @@ export const useBooking = () => useContext(BookingContext);
 export function BookingProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [film, setFilm] = useState<Film | null>(null);
-  const openBooking = useCallback((f?: Film | null) => { setFilm(f ?? null); setOpen(true); }, []);
+  const [request, setRequest] = useState(0);
+  const openBooking = useCallback((f?: Film | null) => { setFilm(f ?? null); setOpen(true); setRequest((n) => n + 1); }, []);
   const api = useMemo(() => ({ openBooking }), [openBooking]);
   return (
     <BookingContext.Provider value={api}>
       {children}
-      <BookingDialog open={open} initialFilm={film} onClose={() => setOpen(false)} />
+      <BookingDialog open={open} request={request} initialFilm={film} onClose={() => setOpen(false)} />
     </BookingContext.Provider>
   );
 }
 
-function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialFilm: Film | null; onClose: () => void }) {
+function BookingDialog({ open, request, initialFilm, onClose }: { open: boolean; request: number; initialFilm: Film | null; onClose: () => void }) {
   const [film, setFilm] = useState<Film | null>(initialFilm);
   const [films, setFilms] = useState<Film[]>([]);
   const [screenings, setScreenings] = useState<Screening[] | null>(null);
@@ -60,9 +61,13 @@ function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialF
   const [paying, setPaying] = useState<'idle' | 'starting' | 'popup'>('idle');
   const [payError, setPayError] = useState('');
   const [hold, setHold] = useState<Hold | null>(null);
+  // Kept here, not only in the form: the form is removed from the page while Paystack is open.
+  const [customer, setCustomer] = useState({ name: '', email: '', phone: '', consent: false });
   const navigate = useNavigate();
 
   useEffect(() => { if (open) setFilm(initialFilm); }, [open, initialFilm]);
+  // Pressing "Get Tickets" again always brings the window back, even if Paystack never reported closing.
+  useEffect(() => { setPaying('idle'); }, [request]);
 
   // Step 1 (no film chosen yet): list the films.
   useEffect(() => {
@@ -82,7 +87,7 @@ function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialF
 
   const close = () => {
     onClose();
-    setTimeout(() => { setFilm(null); setState(''); setCity(''); setScreeningId(''); setQuantity(1); setScreenings(null); setLoadError(''); setHold(null); setPayError(''); setPaying('idle'); }, 250);
+    setTimeout(() => { setFilm(null); setState(''); setCity(''); setScreeningId(''); setQuantity(1); setScreenings(null); setLoadError(''); setHold(null); setPayError(''); setPaying('idle'); setCustomer({ name: '', email: '', phone: '', consent: false }); }, 250);
   };
 
   const byState = useMemo(() => {
@@ -100,9 +105,11 @@ function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialF
   const feeKobo = selected ? customerFeeKobo(subtotalKobo) : 0;
 
   async function openPopup(h: Hold) {
-    setPaying('popup'); setPayError('');
+    setPaying('starting'); setPayError('');
     try {
       const Pop = await loadPaystack();
+      // Close the booking window first: while it is open it blocks all clicks outside it, including on Paystack.
+      setPaying('popup');
       new Pop().resumeTransaction(h.accessCode, {
         // The popup closing is only a hint. The tickets page asks the server to verify with Paystack.
         onSuccess: () => { close(); void navigate({ to: '/tickets/$reference', params: { reference: h.reference }, search: { t: h.token } }); },
@@ -139,7 +146,7 @@ function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialF
   const description = !film ? 'Pick the film you want to see.' : 'Choose your location and screening.';
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
+    <Dialog open={open && paying !== 'popup'} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="booking-dialog">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
@@ -223,17 +230,17 @@ function BookingDialog({ open, initialFilm, onClose }: { open: boolean; initialF
                     <div className="ticket-total"><span>Total · {safeQuantity} {safeQuantity === 1 ? 'ticket' : 'tickets'}</span><strong>{moneyKobo(subtotalKobo + feeKobo)}</strong></div>
                     <form className="booking-form" onSubmit={pay}>
                       <div className="field-grid">
-                        <div className="field"><label htmlFor="bk-name">Full name</label><input id="bk-name" name="name" minLength={2} maxLength={120} autoComplete="name" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
-                        <div className="field"><label htmlFor="bk-email">Email address</label><input id="bk-email" name="email" type="email" maxLength={254} autoComplete="email" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
+                        <div className="field"><label htmlFor="bk-name">Full name</label><input id="bk-name" name="name" value={customer.name} onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))} minLength={2} maxLength={120} autoComplete="name" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
+                        <div className="field"><label htmlFor="bk-email">Email address</label><input id="bk-email" name="email" value={customer.email} onChange={(e) => setCustomer((c) => ({ ...c, email: e.target.value }))} type="email" maxLength={254} autoComplete="email" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
                       </div>
-                      <div className="field"><label htmlFor="bk-phone">Phone number</label><input id="bk-phone" name="phone" type="tel" minLength={7} maxLength={24} autoComplete="tel" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
+                      <div className="field"><label htmlFor="bk-phone">Phone number</label><input id="bk-phone" name="phone" value={customer.phone} onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))} type="tel" minLength={7} maxLength={24} autoComplete="tel" required readOnly={Boolean(hold)} disabled={paying !== 'idle'} /></div>
                       <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
-                      <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" name="consent" className="mt-0.5" />Send me news about Veedea screenings. (Optional)</label>
+                      <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" name="consent" className="mt-0.5" checked={customer.consent} onChange={(e) => setCustomer((c) => ({ ...c, consent: e.target.checked }))} />Send me news about Veedea screenings. (Optional)</label>
                       {payError && <p role="alert" className="form-error">{payError}</p>}
                       {hold && paying === 'idle' && !payError && <p className="booking-note">Payment not completed. Your tickets are held for a few minutes: press the button to continue.</p>}
                       <Button variant="cinema" type="submit" disabled={paying !== 'idle'} className="h-11">
                         {paying === 'idle' ? <Ticket /> : <LoaderCircle className="animate-spin" />}
-                        {paying === 'starting' ? 'Reserving your seats…' : paying === 'popup' ? 'Waiting for payment…' : hold ? `Resume payment · ${moneyKobo(subtotalKobo + feeKobo)}` : `Pay ${moneyKobo(subtotalKobo + feeKobo)}`}
+                        {paying === 'starting' ? 'Opening secure payment…' : paying === 'popup' ? 'Waiting for payment…' : hold ? `Resume payment · ${moneyKobo(subtotalKobo + feeKobo)}` : `Pay ${moneyKobo(subtotalKobo + feeKobo)}`}
                       </Button>
                     </form>
                     <p className="booking-note">Your seats are held for 15 minutes while you pay securely with Paystack. The price is confirmed again by our server. Your tickets appear instantly after payment and are e-mailed to you.</p>
