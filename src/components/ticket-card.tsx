@@ -33,16 +33,16 @@ export function TicketCard({ t }: { t: TicketView }) {
   const theme = THEMES[t.design.theme] ?? THEMES['veedea-red']!;
   const inactive = t.status !== 'valid';
   return (
-    <article className="ticket-sheet" aria-label={`Ticket ${t.seat} of ${t.of} for ${t.film.title}`}
-      style={{ background: theme.bg, color: theme.text, border: `1px solid ${theme.accent}`, borderTop: `4px solid ${theme.accent}`, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 0, maxWidth: 820, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
-      <div style={{ padding: 20, display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+    <article className="ticket-sheet grid w-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]" aria-label={`Ticket ${t.seat} of ${t.of} for ${t.film.title}`}
+      style={{ background: theme.bg, color: theme.text, border: `1px solid ${theme.accent}`, borderTop: `4px solid ${theme.accent}`, maxWidth: 820, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
+      <div style={{ padding: 20, display: 'grid', gap: 12, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <img src={logo.url} alt="Veedea" width={110} height={26} style={{ height: 26, width: 'auto' }} />
           <span style={{ fontSize: 11, letterSpacing: 2, color: theme.accent }}>{t.design.headline.toUpperCase()}</span>
         </div>
         <div style={{ display: 'flex', gap: 16 }}>
           {t.film.poster_url && <img src={t.film.poster_url} alt={`${t.film.title} poster`} width={96} height={128} style={{ width: 96, height: 128, objectFit: 'cover', flexShrink: 0 }} />}
-          <div style={{ display: 'grid', gap: 4, alignContent: 'start' }}>
+          <div style={{ display: 'grid', gap: 4, alignContent: 'start', minWidth: 0, overflowWrap: 'anywhere' }}>
             <h3 style={{ fontSize: 24, lineHeight: 1.1, margin: 0 }}>{t.film.title}</h3>
             <p style={{ margin: 0, opacity: 0.8, fontSize: 13 }}>{t.film.age_rating} · {formatScreeningDate(t.screening.screening_date)} · {formatTime(t.screening.screening_time.slice(0, 5))}</p>
             <p style={{ margin: '8px 0 0', fontWeight: 600 }}>{t.screening.venue_name}</p>
@@ -56,8 +56,9 @@ export function TicketCard({ t }: { t: TicketView }) {
         </div>
         {(t.design.venue_note || t.design.admission_rules) && <p style={{ margin: 0, fontSize: 11, opacity: 0.65 }}>{[t.design.venue_note, t.design.admission_rules].filter(Boolean).join(' ')}</p>}
       </div>
-      <div style={{ borderLeft: '2px dashed #444', padding: 16, display: 'grid', placeItems: 'center', gap: 6, textAlign: 'center', position: 'relative' }}>
-        {qr ? <img src={qr} alt={`QR code for ticket ${t.shortRef}`} width={150} height={150} style={{ background: '#fff', padding: 6, opacity: inactive ? 0.25 : 1 }} /> : <div style={{ width: 162, height: 162 }} />}
+      {/* Under the details on phones, beside them on wider screens and in print. */}
+      <div className="border-t-2 sm:border-t-0 sm:border-l-2 border-dashed" style={{ borderColor: '#444', padding: 16, display: 'grid', placeItems: 'center', alignContent: 'center', gap: 6, textAlign: 'center', position: 'relative' }}>
+        {qr ? <img src={qr} alt={`QR code for ticket ${t.shortRef}`} width={180} height={180} style={{ width: 180, height: 180, background: '#fff', padding: 8, opacity: inactive ? 0.25 : 1 }} /> : <div style={{ width: 180, height: 180 }} />}
         <span style={{ fontSize: 11, letterSpacing: 1 }}>{t.shortRef}</span>
         {inactive && <strong style={{ position: 'absolute', color: theme.accent, border: `2px solid ${theme.accent}`, padding: '2px 8px', transform: 'rotate(-12deg)', background: theme.bg }}>{t.status.toUpperCase()}</strong>}
       </div>
